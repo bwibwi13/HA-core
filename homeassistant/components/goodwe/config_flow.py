@@ -9,6 +9,7 @@ import probatio
 
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_HOST, CONF_PORT
+from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 
 from .const import CONF_MODEL_FAMILY, DEFAULT_NAME, DOMAIN
 
@@ -64,6 +65,37 @@ class GoodweFlowHandler(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user", data_schema=CONFIG_SCHEMA, errors=errors
         )
+
+    @override
+    async def async_step_dhcp(
+        self, discovery_info: DhcpServiceInfo
+    ) -> ConfigFlowResult:
+        """Handle a flow initialized by DHCP discovery.
+
+        Discovery does not set up new inverters. It only keeps the host of an
+        inverter that is already configured up to date, as the address handed
+        out by the local network can change.
+        """
+        try:
+            inverter, port = await self.async_detect_inverter_port(
+                host=discovery_info.ip
+            )
+        except InverterError, OSError:
+            return self.async_abort(reason="cannot_connect")
+
+        await self.async_set_unique_id(inverter.serial_number)
+        # The entry reloads itself: a loaded entry through its update listener,
+        # an entry awaiting setup retry through the discovery handling in
+        # _abort_if_unique_id_configured.
+        self._abort_if_unique_id_configured(
+            updates={
+                CONF_HOST: discovery_info.ip,
+                CONF_PORT: port,
+                CONF_MODEL_FAMILY: type(inverter).__name__,
+            },
+            reload_on_update=False,
+        )
+        return self.async_abort(reason="not_configured")
 
     @staticmethod
     async def async_detect_inverter_port(
