@@ -155,15 +155,20 @@ async def test_dhcp_updates_host_loaded_entry(
     await hass.async_block_till_done()
     assert entry.update_listeners
 
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": SOURCE_DHCP}, data=DHCP_DISCOVERY
-    )
-    await hass.async_block_till_done()
+    with patch(
+        "homeassistant.components.goodwe.connect", return_value=mock_inverter
+    ) as mock_connect:
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_DHCP}, data=DHCP_DISCOVERY
+        )
+        await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
     assert entry.data[CONF_HOST] == TEST_HOST_2
     assert entry.state is ConfigEntryState.LOADED
+    # The reload must reconnect to the new address, not just store it.
+    assert mock_connect.call_args.kwargs["host"] == TEST_HOST_2
 
 
 async def test_dhcp_unknown_inverter(
